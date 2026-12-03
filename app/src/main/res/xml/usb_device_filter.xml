@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- DualShock 3: VID 0x054C / PID 0x0268 -->
+    <usb-device
+        vendor-id="1356"
+        product-id="616" />
+</resources>
