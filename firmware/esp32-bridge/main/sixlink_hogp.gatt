@@ -1,0 +1,20 @@
+// SixLink ESP32 BLE HID-over-GATT database.
+// Compiled to sixlink_hogp.h by BTstack's compile_gatt.py via target_gatt().
+
+PRIMARY_SERVICE, GAP_SERVICE
+CHARACTERISTIC, GAP_DEVICE_NAME, READ, "SixLink-Bridge"
+// GAP Appearance: Generic Gamepad (0x03C4, little-endian: C4 03)
+CHARACTERISTIC, GAP_APPEARANCE, READ, C4 03
+
+// Battery Service (0x180F), handled by battery_service_server_init()
+#import <battery_service.gatt>
+
+// Device Information Service (0x180A) with Xbox 360 PnP ID (045E:028E)
+PRIMARY_SERVICE, ORG_BLUETOOTH_SERVICE_DEVICE_INFORMATION
+CHARACTERISTIC, ORG_BLUETOOTH_CHARACTERISTIC_MANUFACTURER_NAME_STRING, READ, "SixLink"
+CHARACTERISTIC, ORG_BLUETOOTH_CHARACTERISTIC_MODEL_NUMBER_STRING, READ, "ESP32-DS3-Bridge"
+// Vendor Source=0x02 (USB), VID=0x045E (LE: 5E 04), PID=0x028E (LE: 8E 02), Version=0x0110 (LE: 10 01)
+CHARACTERISTIC, ORG_BLUETOOTH_CHARACTERISTIC_PNP_ID, READ, 02 5E 04 8E 02 10 01
+
+// HID Service (0x1812) including Report + Report Reference (0x2908) descriptors
+#import <hids.gatt>

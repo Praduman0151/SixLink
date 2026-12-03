@@ -95,6 +95,8 @@ fun SixLinkApp(
     onTriggerCurve: (Float) -> Unit,
     onReadMacs: () -> Unit,
     onPairMac: (String) -> Unit,
+    onScanBridges: () -> Unit = {},
+    onStopBridgeScan: () -> Unit = {},
     onDiagnostics: () -> String
 ) {
     MaterialTheme(colorScheme = MidnightColors) {
@@ -124,7 +126,7 @@ fun SixLinkApp(
                         state, onPulse, onDeadzone, onTriggerCurve
                     )
                     Tab.Bridge -> BridgeScreen(
-                        state, onReadMacs, onPairMac
+                        state, onReadMacs, onPairMac, onScanBridges, onStopBridgeScan
                     )
                     Tab.Diagnostics -> DiagnosticsScreen(state, onDiagnostics)
                 }
@@ -156,7 +158,7 @@ private fun DashboardScreen(
     ScreenColumn {
         Text("SixLink", style = MaterialTheme.typography.headlineMedium)
         Text(
-            "Phase 2 · DualShock 3 over USB → virtual Xbox 360 gamepad",
+            "Phase 3 · DualShock 3 USB & BLE Bridge → virtual Xbox 360 gamepad",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -513,7 +515,9 @@ private fun motionText(event: MotionEvent): String {
 private fun BridgeScreen(
     state: SixLinkUiState,
     onReadMacs: () -> Unit,
-    onPairMac: (String) -> Unit
+    onPairMac: (String) -> Unit,
+    onScanBridges: () -> Unit,
+    onStopBridgeScan: () -> Unit
 ) {
     var macText by remember { mutableStateOf("") }
     val parsed = Ds3MacAddress.parse(macText)
@@ -525,13 +529,62 @@ private fun BridgeScreen(
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Unrooted wireless", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "A DualShock 3 cannot pair to Android over Bluetooth by itself. Pair it to " +
-                        "an ESP32 running Bluepad32 (BLE-HID bridge) or a Mayflash Magic-NS 2, " +
-                        "then plug that bridge into the phone. SixLink still presents the virtual " +
-                        "Xbox 360 pad, so games see 045E:028E.",
+                    "Unrooted Android drops the DualShock 3's unbonded L2CAP handshake. " +
+                        "Flash an original ESP32 with firmware/esp32-bridge (or use a Mayflash Magic-NS 2), " +
+                        "discover its Classic BD_ADDR below, write 0xF5 over USB, then pair the bridge via BLE HOGP.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+        }
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Nearby ESP32 bridges (BLE 0xFFFF beacon)", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = if (state.scanningBridges) onStopBridgeScan else onScanBridges,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(if (state.scanningBridges) "Stop scan" else "Scan for SixLink Bridge")
+                    }
+                }
+                if (state.scanningBridges) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+                if (state.bridges.isEmpty()) {
+                    Text(
+                        if (state.scanningBridges) "Listening for SixLink-Bridge beacons…"
+                        else "No ESP32 bridge scanned yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    state.bridges.forEach { bridge ->
+                        HorizontalDivider()
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(bridge.name, style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "Classic BD_ADDR: ${bridge.classicMac} · BLE: ${bridge.bleAddress} (${bridge.rssi} dBm)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = { macText = bridge.classicMac },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Autofill") }
+                                Button(
+                                    onClick = {
+                                        macText = bridge.classicMac
+                                        onPairMac(bridge.classicMac)
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Pair (0xF5)") }
+                            }
+                        }
+                    }
+                }
             }
         }
 

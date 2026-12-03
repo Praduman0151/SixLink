@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
@@ -34,6 +35,16 @@ class MainActivity : ComponentActivity() {
                 viewModel.onShizukuPermissionResult()
             }
         }
+
+    private val blePermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        if (grants.values.all { it } || viewModel.hasBlePermissions()) {
+            viewModel.startBridgeScan()
+        } else {
+            viewModel.onBlePermissionDenied()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -67,6 +78,14 @@ class MainActivity : ComponentActivity() {
                 onTriggerCurve = viewModel::setTriggerCurve,
                 onReadMacs = viewModel::readMacs,
                 onPairMac = viewModel::pairHostMac,
+                onScanBridges = {
+                    if (viewModel.hasBlePermissions()) {
+                        viewModel.startBridgeScan()
+                    } else {
+                        blePermissionLauncher.launch(viewModel.requiredBlePermissions())
+                    }
+                },
+                onStopBridgeScan = viewModel::stopBridgeScan,
                 onDiagnostics = viewModel::diagnosticReport
             )
         }

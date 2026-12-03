@@ -6,6 +6,8 @@ import android.os.Build
 import android.view.InputDevice
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.sixlink.core.model.BridgeDiscoveryList
+import com.sixlink.core.model.DiscoveredBridge
 import com.sixlink.core.model.Ds3Buttons
 import com.sixlink.core.model.Ds3Calibration
 import com.sixlink.core.model.Ds3State
@@ -45,12 +47,15 @@ data class SixLinkUiState(
     val triggerCurve: Float = 1f,
     val syntheticBusy: Boolean = false,
     val bridgeRunning: Boolean = false,
+    val scanningBridges: Boolean = false,
+    val bridges: List<DiscoveredBridge> = emptyList(),
     val message: String? = null
 )
 
 class SixLinkViewModel(application: Application) : AndroidViewModel(application) {
     private val manager = ShizukuInputManager(application)
     private val usb = Ds3UsbRepository(application)
+    private val bridgeScanner = BridgeBleScanner(application)
     private val prefs = application.getSharedPreferences("sixlink", Application.MODE_PRIVATE)
 
     private var calibration = Ds3Calibration(
@@ -71,6 +76,7 @@ class SixLinkViewModel(application: Application) : AndroidViewModel(application)
     private var verifyJob: Job? = null
     private var rateJob: Job? = null
     private var pulseJob: Job? = null
+    private var scanTimeoutJob: Job? = null
 
     @Volatile
     private var pulseActive = false
@@ -318,6 +324,55 @@ class SixLinkViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun hasBlePermissions(): Boolean = bridgeScanner.hasPermissions()
+
+    fun requiredBlePermissions(): Array<String> = bridgeScanner.requiredPermissions()
+
+    fun onBlePermissionDenied() {
+        _ui.update {
+            it.copy(
+                scanningBridges = false,
+                message = "Bluetooth scan permission is needed to discover ESP32 bridges"
+            )
+        }
+    }
+
+    fun startBridgeScan() {
+        scanTimeoutJob?.cancel()
+        val started = bridgeScanner.start(
+            onBridgeFound = { discovered ->
+                _ui.update { state ->
+                    state.copy(bridges = BridgeDiscoveryList.upsert(state.bridges, discovered))
+                }
+            },
+            onError = { err ->
+                scanTimeoutJob?.cancel()
+                _ui.update { it.copy(scanningBridges = false, message = err) }
+            }
+        )
+        if (!started) {
+            _ui.update { it.copy(scanningBridges = false) }
+            return
+        }
+        _ui.update {
+            it.copy(
+                scanningBridges = true,
+                message = "Scanning for SixLink ESP32 BLE bridges…"
+            )
+        }
+        scanTimeoutJob = viewModelScope.launch {
+            delay(BLE_SCAN_WINDOW_MS)
+            stopBridgeScan()
+        }
+    }
+
+    fun stopBridgeScan() {
+        scanTimeoutJob?.cancel()
+        scanTimeoutJob = null
+        bridgeScanner.stop()
+        _ui.update { it.copy(scanningBridges = false) }
+    }
+
     fun diagnosticReport(): String {
         val state = _ui.value
         val input = state.inputDeviceInfo ?: "045E:028E not present"
@@ -427,6 +482,7 @@ class SixLinkViewModel(application: Application) : AndroidViewModel(application)
 
     override fun onCleared() {
         rateJob?.cancel()
+        stopBridgeScan()
         stop()
         manager.onConnected = null
         manager.disconnect()
@@ -436,5 +492,6 @@ class SixLinkViewModel(application: Application) : AndroidViewModel(application)
     private companion object {
         const val KEY_DEADZONE = "deadzone"
         const val KEY_TRIGGER_CURVE = "trigger_curve"
+        const val BLE_SCAN_WINDOW_MS = 15_000L
     }
 }
