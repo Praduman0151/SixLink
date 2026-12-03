@@ -41,4 +41,23 @@ class Ds3CalibrationTest {
         assertEquals(1f, custom.normalize(0xF0), 0.0001f)
         assertEquals(-1f, custom.normalize(0x10), 0.0001f)
     }
+
+    @Test
+    fun linearTriggerCurveIsIdentity() {
+        assertEquals(0, calibration.shapeTrigger(0x00))
+        assertEquals(0xAA, calibration.shapeTrigger(0xAA))
+        assertEquals(0xFF, calibration.shapeTrigger(0xFF))
+        assertEquals(0xFF, calibration.shapeTrigger(0x1FF))
+    }
+
+    @Test
+    fun triggerCurveExponentReshapesTheResponse() {
+        val soft = Ds3Calibration(triggerCurve = 2f)
+        assertEquals(0, soft.shapeTrigger(0x00))
+        assertEquals(0x40, soft.shapeTrigger(0x80))
+        assertEquals(0xFF, soft.shapeTrigger(0xFF))
+
+        val hard = Ds3Calibration(triggerCurve = 0.5f)
+        assertTrue(hard.shapeTrigger(0x80) > 0xAA)
+    }
 }

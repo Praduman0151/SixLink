@@ -1,15 +1,17 @@
 package com.sixlink.app
 
+import android.Manifest
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.hardware.usb.UsbManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -38,6 +40,13 @@ class MainActivity : ComponentActivity() {
 
         runCatching { Shizuku.addRequestPermissionResultListener(permissionListener) }
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATION_REQUEST_CODE)
+        }
+
         val filter = IntentFilter().apply {
             addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
             addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
@@ -46,16 +55,20 @@ class MainActivity : ComponentActivity() {
         ContextCompat.registerReceiver(this, usbReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
 
         setContent {
-            MaterialTheme {
-                val state by viewModel.ui.collectAsStateWithLifecycle()
-                Phase1Screen(
-                    state = state,
-                    onStart = viewModel::start,
-                    onStop = viewModel::stop,
-                    onShizukuPermission = viewModel::requestShizukuPermission,
-                    onUsbPermission = viewModel::requestUsbPermission
-                )
-            }
+            val state by viewModel.ui.collectAsStateWithLifecycle()
+            SixLinkApp(
+                state = state,
+                onStart = viewModel::start,
+                onStop = viewModel::stop,
+                onShizukuPermission = viewModel::requestShizukuPermission,
+                onUsbPermission = viewModel::requestUsbPermission,
+                onPulse = viewModel::runSyntheticPulse,
+                onDeadzone = viewModel::setDeadzone,
+                onTriggerCurve = viewModel::setTriggerCurve,
+                onReadMacs = viewModel::readMacs,
+                onPairMac = viewModel::pairHostMac,
+                onDiagnostics = viewModel::diagnosticReport
+            )
         }
 
         viewModel.onUsbChanged()
@@ -65,5 +78,9 @@ class MainActivity : ComponentActivity() {
         runCatching { unregisterReceiver(usbReceiver) }
         runCatching { Shizuku.removeRequestPermissionResultListener(permissionListener) }
         super.onDestroy()
+    }
+
+    private companion object {
+        const val NOTIFICATION_REQUEST_CODE = 4102
     }
 }

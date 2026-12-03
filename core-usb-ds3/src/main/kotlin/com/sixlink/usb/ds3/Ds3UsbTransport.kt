@@ -63,6 +63,16 @@ class Ds3UsbTransport private constructor(
         return Ds3ControlCommands.hostMacFrom(readBack)?.contentEquals(hostMac) == true
     }
 
+    fun deviceMac(): String? {
+        val report = transfer(Ds3ControlCommands.getDeviceInfo()) ?: return null
+        return Ds3ControlCommands.deviceMacFrom(report)?.let(Ds3MacAddress::format)
+    }
+
+    fun hostMac(): String? {
+        val report = transfer(Ds3ControlCommands.getHostMac()) ?: return null
+        return Ds3ControlCommands.hostMacFrom(report)?.let(Ds3MacAddress::format)
+    }
+
     fun close() {
         runCatching { connection.releaseInterface(usbInterface) }
         runCatching { connection.close() }

@@ -74,7 +74,57 @@ class Xbox360ReportEncoderTest {
         )
 
         assertEquals(0xC0, report[12].toInt() and 0xFF) // L1 bit 6, R1 bit 7
-        assertEquals(0x7F, report[13].toInt() and 0xFF) // L2 0, R2 1, Select 2, Start 3, Mode 4, L3 5, R3 6
+        assertEquals(0x7C, report[13].toInt() and 0xFF) // Select 10, Start 11, Mode 12, L3 13, R3 14
+    }
+
+    @Test
+    fun l2AndR2ButtonsDoNotSetTheUnmappedTl2Tr2Bits() {
+        val report = encode(state(buttons = Ds3Buttons(l2 = true, r2 = true)))
+
+        assertEquals(0, report[12].toInt() and 0xFF)
+        assertEquals(0, report[13].toInt() and 0xFF)
+    }
+
+    @Test
+    fun everyButtonPinsExactlyItsAospBit() {
+        val expected = mapOf(
+            Ds3Buttons(cross = true) to 0,
+            Ds3Buttons(circle = true) to 1,
+            Ds3Buttons(square = true) to 3,
+            Ds3Buttons(triangle = true) to 4,
+            Ds3Buttons(l1 = true) to 6,
+            Ds3Buttons(r1 = true) to 7,
+            Ds3Buttons(select = true) to 10,
+            Ds3Buttons(start = true) to 11,
+            Ds3Buttons(mode = true) to 12,
+            Ds3Buttons(l3 = true) to 13,
+            Ds3Buttons(r3 = true) to 14
+        )
+
+        for ((buttons, bit) in expected) {
+            val mask = maskOf(encode(state(buttons = buttons)))
+            assertEquals("bit $bit for $buttons", 1 shl bit, mask)
+        }
+
+        // Bit 2 (BTN_C), bit 5 (BTN_Z), bits 8/9 (BTN_TL2/BTN_TR2) and
+        // bit 15 are not mapped by Vendor_045e_Product_028e.kl.
+        assertEquals(0, maskOf(encode(state())))
+    }
+
+    @Test
+    fun everyAxisPinsItsDescriptorOffset() {
+        val neutral = encode(state())
+
+        fun changed(report: ByteArray): Set<Int> =
+            (0 until 14).filterTo(mutableSetOf()) { report[it] != neutral[it] }
+
+        assertEquals(setOf(1, 2), changed(encode(state(leftX = 0xFF))))
+        assertEquals(setOf(3, 4), changed(encode(state(leftY = 0xFF))))
+        assertEquals(setOf(5), changed(encode(state(l2 = 0xFF))))
+        assertEquals(setOf(6, 7), changed(encode(state(rightX = 0xFF))))
+        assertEquals(setOf(8, 9), changed(encode(state(rightY = 0xFF))))
+        assertEquals(setOf(10), changed(encode(state(r2 = 0xFF))))
+        assertEquals(setOf(11), changed(encode(state(buttons = Ds3Buttons(dpadUp = true)))))
     }
 
     @Test
@@ -116,8 +166,7 @@ class Xbox360ReportEncoderTest {
         assertTrue(decoded.rightY > 0)
         assertEquals(0x11, decoded.l2)
         assertEquals(0x22, decoded.r2)
-        assertEquals(0x49, decoded.buttons and 0xFF)
-    }
+        assertEquals(0x49, decoded.buttons and 0xFF)    }
 
     @Test
     fun decoderRejectsWrongLengthOrReportId() {
@@ -130,6 +179,9 @@ class Xbox360ReportEncoderTest {
 
     private fun readShort(bytes: ByteArray, offset: Int): Int =
         ((bytes[offset].toInt() and 0xFF) or ((bytes[offset + 1].toInt() and 0xFF) shl 8)).toShort().toInt()
+
+    private fun maskOf(report: ByteArray): Int =
+        (report[12].toInt() and 0xFF) or ((report[13].toInt() and 0xFF) shl 8)
 
     private fun state(
         buttons: Ds3Buttons = Ds3Buttons(),

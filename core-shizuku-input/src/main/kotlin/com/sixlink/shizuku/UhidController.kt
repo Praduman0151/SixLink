@@ -40,10 +40,13 @@ sealed interface GamepadState {
  * a real HID device (VID/PID 045E:028E); uinput is the fallback when /dev/uhid
  * is blocked.
  */
-class UhidController(private val service: InputService) {
-    private val calibration = Ds3Calibration()
+class UhidController(private val service: InputService, private var calibration: Ds3Calibration = Ds3Calibration()) {
     private val _state = MutableStateFlow<GamepadState>(GamepadState.Stopped)
     val state: StateFlow<GamepadState> = _state.asStateFlow()
+
+    fun setCalibration(value: Ds3Calibration) {
+        calibration = value
+    }
 
     @Volatile
     private var mode: GamepadMode? = null

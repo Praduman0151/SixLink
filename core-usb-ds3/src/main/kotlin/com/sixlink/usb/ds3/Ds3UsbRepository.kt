@@ -33,6 +33,8 @@ sealed interface Ds3UsbState {
     data class Failed(val reason: String) : Ds3UsbState
 }
 
+data class Ds3MacInfo(val deviceMac: String?, val hostMac: String?)
+
 class Ds3UsbRepository(context: Context) {
     private val appContext = context.applicationContext
     private val usbManager = appContext.getSystemService(UsbManager::class.java)
@@ -109,6 +111,13 @@ class Ds3UsbRepository(context: Context) {
 
     fun stop() = stopInternal(updateState = true)
 
+    /** Reads F2 (controller MAC) and F5 (paired host MAC) without disturbing an active stream. */
+    fun readMacInfo(): Ds3MacInfo? = withTransport { Ds3MacInfo(it.deviceMac(), it.hostMac()) }
+
+    /** Writes F5, then reads it back before reporting success. */
+    fun writeHostMac(hostMac: ByteArray): Boolean =
+        withTransport { it.pairHostMac(hostMac) } ?: false
+
     fun close() {
         stop()
         scope.cancel()
@@ -119,8 +128,29 @@ class Ds3UsbRepository(context: Context) {
         readJob = null
         transport?.close()
         transport = null
-        if (updateState && _state.value !is Ds3UsbState.PermissionRequired) {
+        if (updateState) {
             _state.value = Ds3UsbState.Idle
+        }
+    }
+
+    /** Reuses the live streaming transport, or opens a temporary one for a paused controller. */
+    private fun <T> withTransport(block: (Ds3UsbTransport) -> T): T? {
+        val live = transport
+        if (live != null) return block(live)
+
+        val device = findDevice() ?: return null
+        if (!usbManager.hasPermission(device)) return null
+        val connection = usbManager.openDevice(device) ?: return null
+        try {
+            val plan = Ds3EndpointResolver.resolve(Ds3UsbDevice.fingerprint(device)) ?: return null
+            val opened = Ds3UsbTransport.open(connection, device, plan) ?: return null
+            try {
+                return block(opened)
+            } finally {
+                opened.close()
+            }
+        } finally {
+            runCatching { connection.close() }
         }
     }
 
