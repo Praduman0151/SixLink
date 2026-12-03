@@ -86,6 +86,9 @@ class MainActivity : ComponentActivity() {
                     }
                 },
                 onStopBridgeScan = viewModel::stopBridgeScan,
+                onStartWifiRelay = viewModel::startWifiRelay,
+                onStopWifiRelay = viewModel::stopWifiRelay,
+                onRefreshWifiIp = viewModel::refreshWifiIp,
                 onDiagnostics = viewModel::diagnosticReport
             )
         }

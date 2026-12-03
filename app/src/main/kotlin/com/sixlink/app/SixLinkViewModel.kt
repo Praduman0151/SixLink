@@ -11,6 +11,7 @@ import com.sixlink.core.model.DiscoveredBridge
 import com.sixlink.core.model.Ds3Buttons
 import com.sixlink.core.model.Ds3Calibration
 import com.sixlink.core.model.Ds3State
+import com.sixlink.core.model.SixLinkRelayProtocol
 import com.sixlink.core.model.Xbox360HidDescriptor
 import com.sixlink.shizuku.GamepadState
 import com.sixlink.shizuku.InputService
@@ -47,6 +48,11 @@ data class SixLinkUiState(
     val triggerCurve: Float = 1f,
     val syntheticBusy: Boolean = false,
     val bridgeRunning: Boolean = false,
+    val wifiRelayActive: Boolean = false,
+    val wifiIp: String? = null,
+    val relaySenderIp: String? = null,
+    val relayHz: Int = 0,
+    val relayPort: Int = SixLinkRelayProtocol.DEFAULT_PORT,
     val scanningBridges: Boolean = false,
     val bridges: List<DiscoveredBridge> = emptyList(),
     val message: String? = null
@@ -55,6 +61,7 @@ data class SixLinkUiState(
 class SixLinkViewModel(application: Application) : AndroidViewModel(application) {
     private val manager = ShizukuInputManager(application)
     private val usb = Ds3UsbRepository(application)
+    private val pcRelay = PcRelayReceiver()
     private val bridgeScanner = BridgeBleScanner(application)
     private val prefs = application.getSharedPreferences("sixlink", Application.MODE_PRIVATE)
 
@@ -67,7 +74,8 @@ class SixLinkViewModel(application: Application) : AndroidViewModel(application)
         SixLinkUiState(
             shizuku = manager.availability(),
             deadzone = calibration.deadzone,
-            triggerCurve = calibration.triggerCurve
+            triggerCurve = calibration.triggerCurve,
+            wifiIp = PcRelayReceiver.findWifiIpv4Address()
         )
     )
     val ui: StateFlow<SixLinkUiState> = _ui.asStateFlow()
@@ -103,6 +111,27 @@ class SixLinkViewModel(application: Application) : AndroidViewModel(application)
             usb.reports.collect { report ->
                 reportCount++
                 _ui.update { it.copy(live = report) }
+                if (!pulseActive) controller.value?.send(report)
+            }
+        }
+        viewModelScope.launch {
+            pcRelay.status.collect { relay ->
+                _ui.update {
+                    it.copy(
+                        wifiRelayActive = relay.active,
+                        relaySenderIp = relay.senderIp,
+                        relayHz = relay.packetHz,
+                        message = relay.error ?: it.message
+                    )
+                }
+                syncBridgeService()
+            }
+        }
+        viewModelScope.launch {
+            pcRelay.states.collect { report ->
+                if (_ui.value.usb !is Ds3UsbState.Streaming) {
+                    _ui.update { it.copy(live = report) }
+                }
                 if (!pulseActive) controller.value?.send(report)
             }
         }
@@ -164,13 +193,17 @@ class SixLinkViewModel(application: Application) : AndroidViewModel(application)
         controller.value = null
         verifyJob?.cancel()
         usb.stop()
-        SixLinkBridgeService.stop(getApplication())
+        pcRelay.stop()
+        syncBridgeService(forceStop = true)
         _ui.update {
             it.copy(
                 gamepad = GamepadState.Stopped,
                 verified = false,
                 live = null,
                 reportHz = 0,
+                wifiRelayActive = false,
+                relaySenderIp = null,
+                relayHz = 0,
                 inputDeviceInfo = null,
                 syntheticBusy = false,
                 bridgeRunning = false
@@ -187,16 +220,15 @@ class SixLinkViewModel(application: Application) : AndroidViewModel(application)
     fun onUsbChanged() {
         val device = usb.findDevice()
         if (device == null) {
-            SixLinkBridgeService.stop(getApplication())
             usb.stop()
             _ui.update {
                 it.copy(
-                    bridgeRunning = false,
                     deviceFingerprint = null,
-                    live = null,
+                    live = if (it.wifiRelayActive) it.live else null,
                     reportHz = 0
                 )
             }
+            syncBridgeService()
             return
         }
 
@@ -204,15 +236,55 @@ class SixLinkViewModel(application: Application) : AndroidViewModel(application)
             it.copy(deviceFingerprint = "${device.productName ?: "DualShock 3"} (054C:0268)")
         }
 
-        if (usb.hasPermission(device)) {
-            _ui.update {
-                it.copy(bridgeRunning = SixLinkBridgeService.start(getApplication()))
-            }
-        }
+        syncBridgeService()
 
         if (controller.value != null || !usb.hasPermission(device)) {
             usb.connect(device)
         }
+    }
+
+    fun startWifiRelay() {
+        refreshWifiIp()
+        if (pcRelay.start()) {
+            syncBridgeService()
+            val ip = _ui.value.wifiIp ?: "<phone-ip>"
+            _ui.update {
+                it.copy(
+                    wifiRelayActive = true,
+                    message = "Wi-Fi Relay listening on $ip:${SixLinkRelayProtocol.DEFAULT_PORT}"
+                )
+            }
+        }
+    }
+
+    fun stopWifiRelay() {
+        pcRelay.stop()
+        syncBridgeService()
+        _ui.update {
+            it.copy(
+                wifiRelayActive = false,
+                relaySenderIp = null,
+                relayHz = 0,
+                live = if (it.usb is Ds3UsbState.Streaming) it.live else null
+            )
+        }
+    }
+
+    fun refreshWifiIp() {
+        _ui.update { it.copy(wifiIp = PcRelayReceiver.findWifiIpv4Address()) }
+    }
+
+    private fun syncBridgeService(forceStop: Boolean = false) {
+        val device = usb.findDevice()
+        val usbReady = device != null && usb.hasPermission(device)
+        val shouldRun = !forceStop && (usbReady || _ui.value.wifiRelayActive)
+        val running = if (shouldRun) {
+            SixLinkBridgeService.start(getApplication())
+        } else {
+            SixLinkBridgeService.stop(getApplication())
+            false
+        }
+        _ui.update { it.copy(bridgeRunning = running) }
     }
 
     fun onShizukuPermissionResult() {
@@ -396,6 +468,7 @@ class SixLinkViewModel(application: Application) : AndroidViewModel(application)
             appendLine("Shizuku: ${state.shizuku}")
             appendLine("USB: $usbLabel")
             appendLine("Foreground bridge: ${if (state.bridgeRunning) "running" else "stopped"}")
+            appendLine("Wi-Fi relay: ${if (state.wifiRelayActive) "listening (${state.wifiIp ?: "no-ip"}:${state.relayPort}, sender=${state.relaySenderIp ?: "none"}, ${state.relayHz} Hz)" else "stopped"}")
             appendLine("Virtual gamepad: $gamepadLabel")
             appendLine("InputManager verified: ${state.verified}")
             appendLine("InputManager device: $input")
@@ -486,6 +559,7 @@ class SixLinkViewModel(application: Application) : AndroidViewModel(application)
         stop()
         manager.onConnected = null
         manager.disconnect()
+        pcRelay.close()
         usb.close()
     }
 

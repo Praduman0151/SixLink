@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -38,14 +39,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.sixlink.core.model.Ds3Buttons
@@ -76,11 +80,11 @@ private val Warn = Color(0xFFFFC46B)
 private val Bad = Color(0xFFFF7A7A)
 private val Idle = Color(0xFF5E6C7A)
 
-private enum class Tab(val label: String, val glyph: String) {
-    Dashboard("Dashboard", "◉"),
-    Lab("Controller Lab", "◈"),
-    Bridge("Wireless", "⇄"),
-    Diagnostics("Diagnostics", "≡")
+private enum class Tab(val label: String, val icon: ImageVector) {
+    Dashboard("Home", SixLinkIcons.Home),
+    Lab("Lab", SixLinkIcons.Gamepad),
+    Bridge("Wireless", SixLinkIcons.Wifi),
+    Diagnostics("Diag", SixLinkIcons.Diag)
 }
 
 @Composable
@@ -97,6 +101,9 @@ fun SixLinkApp(
     onPairMac: (String) -> Unit,
     onScanBridges: () -> Unit = {},
     onStopBridgeScan: () -> Unit = {},
+    onStartWifiRelay: () -> Unit = {},
+    onStopWifiRelay: () -> Unit = {},
+    onRefreshWifiIp: () -> Unit = {},
     onDiagnostics: () -> String
 ) {
     MaterialTheme(colorScheme = MidnightColors) {
@@ -109,9 +116,19 @@ fun SixLinkApp(
                     Tab.entries.forEach { entry ->
                         NavigationBarItem(
                             selected = tab == entry,
-                            onClick = { tab = entry },
-                            icon = { Text(entry.glyph) },
-                            label = { Text(entry.label) }
+                            onClick = {
+                                if (entry == Tab.Bridge) onRefreshWifiIp()
+                                tab = entry
+                            },
+                            icon = { Icon(entry.icon, contentDescription = entry.label) },
+                            label = {
+                                Text(
+                                    entry.label,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         )
                     }
                 }
@@ -126,7 +143,14 @@ fun SixLinkApp(
                         state, onPulse, onDeadzone, onTriggerCurve
                     )
                     Tab.Bridge -> BridgeScreen(
-                        state, onReadMacs, onPairMac, onScanBridges, onStopBridgeScan
+                        state,
+                        onReadMacs,
+                        onPairMac,
+                        onScanBridges,
+                        onStopBridgeScan,
+                        onStartWifiRelay,
+                        onStopWifiRelay,
+                        onRefreshWifiIp
                     )
                     Tab.Diagnostics -> DiagnosticsScreen(state, onDiagnostics)
                 }
@@ -158,12 +182,15 @@ private fun DashboardScreen(
     ScreenColumn {
         Text("SixLink", style = MaterialTheme.typography.headlineMedium)
         Text(
-            "Phase 3 · DualShock 3 USB & BLE Bridge → virtual Xbox 360 gamepad",
+            "v1.0.0 · DualShock 3 USB & Wi-Fi Relay → virtual Xbox 360 gamepad",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
             PreflightPill(
                 "USB-OTG",
                 if (state.deviceFingerprint != null) "Attached" else "No DS3",
@@ -175,7 +202,7 @@ private fun DashboardScreen(
                 Modifier.weight(1f)
             )
             PreflightPill(
-                "Shizuku UHID",
+                "Shizuku",
                 shizukuPill(state),
                 when {
                     state.gamepad is GamepadState.Active &&
@@ -187,8 +214,8 @@ private fun DashboardScreen(
                 Modifier.weight(1f)
             )
             PreflightPill(
-                "InputManager",
-                if (state.verified) "Verified" else "Not yet",
+                "Input API",
+                if (state.verified) "Verified" else "Standby",
                 if (state.verified) Good else Idle,
                 Modifier.weight(1f)
             )
@@ -263,13 +290,29 @@ private fun DashboardScreen(
 
 @Composable
 private fun PreflightPill(title: String, value: String, color: Color, modifier: Modifier = Modifier) {
-    Card(modifier) {
-        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Card(modifier.height(68.dp)) {
+        Column(
+            Modifier.fillMaxSize().padding(10.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.size(9.dp).background(color, CircleShape))
-                Text(title, style = MaterialTheme.typography.labelMedium)
+                Text(
+                    title,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
-            Text(value, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                value,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -433,8 +476,13 @@ private fun TriggerBar(label: String, raw: Int?) {
 
 @Composable
 private fun CaptureBox() {
-    var lastKey by remember { mutableStateOf("Tap here, then press a DS3 button") }
-    var lastMotion by remember { mutableStateOf("Move a stick or trigger") }
+    val history = remember { mutableStateListOf("Tap here, then press a button or run pulse") }
+
+    fun pushEvent(line: String) {
+        if (history.lastOrNull() == line) return
+        history.add(line)
+        while (history.size > 4) history.removeAt(0)
+    }
 
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -442,29 +490,40 @@ private fun CaptureBox() {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(120.dp)
+                    .height(128.dp)
                     .border(1.dp, MaterialTheme.colorScheme.outline)
             ) {
                 AndroidView(
                     factory = { context ->
                         InputCaptureView(context).apply {
                             onKey = { event ->
-                                lastKey = "${KeyEvent.keyCodeToString(event.keyCode)} " +
-                                    "(${event.keyCode}) from ${event.device?.name ?: "unknown"}"
+                                pushEvent(
+                                    "KEY ${KeyEvent.keyCodeToString(event.keyCode)} (${event.keyCode})"
+                                )
                             }
-                            onMotion = { event -> lastMotion = motionText(event) }
+                            onMotion = { event -> pushEvent(motionText(event)) }
                             post { requestFocus() }
                         }
                     },
                     modifier = Modifier.fillMaxSize()
                 )
-                Column(Modifier.align(Alignment.BottomStart).padding(8.dp)) {
-                    Text(lastKey, style = MaterialTheme.typography.bodySmall, color = Good)
-                    Text(lastMotion, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(
+                    Modifier.align(Alignment.BottomStart).padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    history.forEachIndexed { idx, line ->
+                        Text(
+                            line,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            color = if (idx == history.lastIndex) Good else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
             Text(
-                "Focused capture view. Events arrive from the virtual 045E:028E pad.",
+                "Rolling 4-line log from the virtual 045E:028E pad.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -517,21 +576,95 @@ private fun BridgeScreen(
     onReadMacs: () -> Unit,
     onPairMac: (String) -> Unit,
     onScanBridges: () -> Unit,
-    onStopBridgeScan: () -> Unit
+    onStopBridgeScan: () -> Unit,
+    onStartWifiRelay: () -> Unit,
+    onStopWifiRelay: () -> Unit,
+    onRefreshWifiIp: () -> Unit
 ) {
+    val context = LocalContext.current
     var macText by remember { mutableStateOf("") }
     val parsed = Ds3MacAddress.parse(macText)
     val showError = macText.isNotBlank() && parsed == null
+    val displayIp = state.wifiIp ?: "<PHONE_IP>"
+    val relayCommand = "python sixlink_pc_relay.py $displayIp"
 
     ScreenColumn {
         Text("Wireless Bridge", style = MaterialTheme.typography.headlineSmall)
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        SixLinkIcons.Wifi,
+                        contentDescription = null,
+                        tint = if (state.wifiRelayActive) Good else MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        "PC Wi-Fi Wireless Relay (Free, No Hardware)",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                }
+                Text(
+                    "Connect your DS3 to Windows 10/11 (DsHidMini + BthPS3) and stream 250 Hz " +
+                        "SLK1 UDP packets over 5 GHz Wi-Fi straight into /dev/uhid.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Phone: $displayIp:${state.relayPort}",
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+                    )
+                    Text(
+                        if (state.wifiRelayActive) {
+                            "${state.relayHz} Hz · ${state.relaySenderIp ?: "waiting"}"
+                        } else {
+                            "Stopped"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (state.wifiRelayActive && state.relaySenderIp != null) Good else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = if (state.wifiRelayActive) onStopWifiRelay else onStartWifiRelay,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(if (state.wifiRelayActive) "Stop Wi-Fi Receiver" else "Start Wi-Fi Receiver")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            onRefreshWifiIp()
+                            val clipboard = context.getSystemService(ClipboardManager::class.java)
+                            clipboard.setPrimaryClip(ClipData.newPlainText("SixLink PC Relay", relayCommand))
+                        }
+                    ) {
+                        Icon(SixLinkIcons.Copy, contentDescription = "Copy command", modifier = Modifier.size(16.dp))
+                        Text(" Copy", maxLines = 1)
+                    }
+                }
+                Text(
+                    relayCommand,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Unrooted wireless", style = MaterialTheme.typography.titleSmall)
+                Text("Hardware ESP32 / Adapter Wireless", style = MaterialTheme.typography.titleSmall)
                 Text(
                     "Unrooted Android drops the DualShock 3's unbonded L2CAP handshake. " +
                         "Flash an original ESP32 with firmware/esp32-bridge (or use a Mayflash Magic-NS 2), " +
-                        "discover its Classic BD_ADDR below, write 0xF5 over USB, then pair the bridge via BLE HOGP.",
+                        "discover its Classic BD_ADDR below, write 0xF5 over USB, then pair via BLE HOGP.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

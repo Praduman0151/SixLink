@@ -58,7 +58,7 @@ class SixLinkBridgeService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_sixlink)
             .setContentTitle("SixLink bridge")
-            .setContentText("DualShock 3 USB session is active")
+            .setContentText("DualShock 3 bridge session is active")
             .setContentIntent(open)
             .setOngoing(true)
             .build()
