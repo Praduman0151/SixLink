@@ -4,7 +4,11 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#if defined(__has_include) && __has_include("controller/uni_gamepad.h")
+#include "controller/uni_gamepad.h"
+#else
 #include "uni_gamepad.h"
+#endif
 #include "sixlink_bridge.h"
 
 static inline int16_t sixlink_scale_axis(int32_t value) {
