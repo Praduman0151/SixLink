@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-tmp="${TMPDIR:-/data/user/0/ai.antigem/files/usr/tmp/opencode}"
+tmp="${TMPDIR:-/tmp}"
 mkdir -p "$tmp"
 
 echo "== HID report vector validation =="
