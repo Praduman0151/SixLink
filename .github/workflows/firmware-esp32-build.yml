@@ -1,0 +1,74 @@
+name: Firmware ESP32 build (configured, not proof until run)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'firmware/esp32-bridge/**'
+      - '.github/workflows/firmware-esp32-build.yml'
+      - 'tools/**'
+      - 'docs/ESP32_HID_REPORT_TEST_VECTORS.json'
+
+jobs:
+  host-checks:
+    runs-on: ubuntu-latest
+    env:
+      BLUEPAD32_SHA: d49ff7afb30ea29317d913b1fdea4434515cfe6e
+      BTSTACK_SHA: 9edb5d82ea6ec4466a393415d65030929330acdf
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Clone pinned Bluepad32
+        run: |
+          git clone --recursive https://github.com/ricardoquesada/bluepad32.git "$HOME/bluepad32"
+          cd "$HOME/bluepad32"
+          git checkout "$BLUEPAD32_SHA"
+          git submodule update --init --recursive
+          test "$(git rev-parse HEAD)" = "$BLUEPAD32_SHA"
+          test "$(git -C external/btstack rev-parse HEAD)" = "$BTSTACK_SHA"
+          echo "BLUEPAD32_ROOT=$HOME/bluepad32" >> "$GITHUB_ENV"
+
+      - name: Host report/mapping/GATT checks
+        run: sh tools/run_host_checks.sh
+
+  build:
+    runs-on: ubuntu-latest
+    needs: host-checks
+    env:
+      BLUEPAD32_SHA: d49ff7afb30ea29317d913b1fdea4434515cfe6e
+      BTSTACK_SHA: 9edb5d82ea6ec4466a393415d65030929330acdf
+      IDF_VERSION: v5.5.6
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Clone pinned Bluepad32
+        run: |
+          git clone --recursive https://github.com/ricardoquesada/bluepad32.git "$HOME/bluepad32"
+          cd "$HOME/bluepad32"
+          git checkout "$BLUEPAD32_SHA"
+          git submodule update --init --recursive
+          test "$(git rev-parse HEAD)" = "$BLUEPAD32_SHA"
+          test "$(git -C external/btstack rev-parse HEAD)" = "$BTSTACK_SHA"
+          echo "BLUEPAD32_ROOT=$HOME/bluepad32" >> "$GITHUB_ENV"
+
+      - name: Build with ESP-IDF
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: ${{ env.IDF_VERSION }}
+          target: esp32
+          path: firmware/esp32-bridge
+          command: idf.py build && idf.py size > size.txt && idf.py size-components > size-components.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: esp32-bridge-build
+          path: |
+            firmware/esp32-bridge/build/bootloader/*.bin
+            firmware/esp32-bridge/build/partition_table/*.bin
+            firmware/esp32-bridge/build/*.bin
+            firmware/esp32-bridge/build/*.elf
+            firmware/esp32-bridge/build/*.map
+            firmware/esp32-bridge/build/sixlink_hogp.h
+            firmware/esp32-bridge/size.txt
+            firmware/esp32-bridge/size-components.txt
