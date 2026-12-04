@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-tmp="${TMPDIR:-/data/user/0/ai.antigem/files/usr/tmp/opencode}"
+tmp="${TMPDIR:-/tmp}"
 mkdir -p "$tmp"
 out="$tmp/sixlink_hogp.generated.h"
 
@@ -10,7 +10,7 @@ if [ -z "${BLUEPAD32_ROOT:-}" ]; then
 fi
 compiler="$BLUEPAD32_ROOT/external/btstack/tool/compile_gatt.py"
 if [ ! -f "$compiler" ]; then
-  compiler="$(find "$BLUEPAD32_ROOT/external/btstack -name compile_gatt.py | head -n 1 || true)"
+  compiler="$(find "$BLUEPAD32_ROOT/external/btstack" -name compile_gatt.py | head -n 1 || true)"
 fi
 if [ -z "$compiler" ] || [ ! -f "$compiler" ]; then
   echo "ERROR: compile_gatt.py not found under BLUEPAD32_ROOT=$BLUEPAD32_ROOT" >&2
