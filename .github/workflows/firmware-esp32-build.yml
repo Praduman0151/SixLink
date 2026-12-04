@@ -26,6 +26,7 @@ jobs:
           git submodule update --init --recursive
           test "$(git rev-parse HEAD)" = "$BLUEPAD32_SHA"
           test "$(git -C external/btstack rev-parse HEAD)" = "$BTSTACK_SHA"
+          git -C external/btstack apply ../patches/*.patch
           echo "BLUEPAD32_ROOT=$GITHUB_WORKSPACE/.bluepad32" >> "$GITHUB_ENV"
 
       - name: Host report/mapping/GATT checks
@@ -49,6 +50,7 @@ jobs:
           git submodule update --init --recursive
           test "$(git rev-parse HEAD)" = "$BLUEPAD32_SHA"
           test "$(git -C external/btstack rev-parse HEAD)" = "$BTSTACK_SHA"
+          git -C external/btstack apply ../patches/*.patch
 
       - name: Build with ESP-IDF
         uses: espressif/esp-idf-ci-action@v1
@@ -56,7 +58,7 @@ jobs:
           esp_idf_version: ${{ env.IDF_VERSION }}
           target: esp32
           path: firmware/esp32-bridge
-          command: export BLUEPAD32_ROOT="/app/${{ github.repository }}/.bluepad32" && idf.py build && idf.py size > size.txt && idf.py size-components > size-components.txt
+          command: export BLUEPAD32_ROOT="/app/${{ github.repository }}/.bluepad32" && python3 -m pip install --quiet pycryptodomex && idf.py build 2>&1 | tee build.log && idf.py size > size.txt && idf.py size-components > size-components.txt
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -71,3 +73,4 @@ jobs:
             firmware/esp32-bridge/build/sixlink_hogp.h
             firmware/esp32-bridge/size.txt
             firmware/esp32-bridge/size-components.txt
+            firmware/esp32-bridge/build.log

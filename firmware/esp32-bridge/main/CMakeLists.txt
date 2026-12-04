@@ -5,4 +5,4 @@ idf_component_register(SRCS "${srcs}"
                        INCLUDE_DIRS "."
                        REQUIRES "${requires}")
 
-target_gatt(${COMPONENT_LIB} "sixlink_hogp.gatt")
+target_gatt(${COMPONENT_LIB} "${CMAKE_CURRENT_LIST_DIR}/sixlink_hogp.gatt")
