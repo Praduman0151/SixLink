@@ -26,7 +26,7 @@ jobs:
           git submodule update --init --recursive
           test "$(git rev-parse HEAD)" = "$BLUEPAD32_SHA"
           test "$(git -C external/btstack rev-parse HEAD)" = "$BTSTACK_SHA"
-          git -C external/btstack apply ../patches/*.patch
+          (cd external/btstack && git apply ../patches/*.patch)
           echo "BLUEPAD32_ROOT=$GITHUB_WORKSPACE/.bluepad32" >> "$GITHUB_ENV"
 
       - name: Host report/mapping/GATT checks
@@ -50,7 +50,7 @@ jobs:
           git submodule update --init --recursive
           test "$(git rev-parse HEAD)" = "$BLUEPAD32_SHA"
           test "$(git -C external/btstack rev-parse HEAD)" = "$BTSTACK_SHA"
-          git -C external/btstack apply ../patches/*.patch
+          (cd external/btstack && git apply ../patches/*.patch)
 
       - name: Build with ESP-IDF
         uses: espressif/esp-idf-ci-action@v1
